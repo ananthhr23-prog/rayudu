@@ -77,7 +77,7 @@ stages:
               azureResourceGroup: 'OFFLINE-RGP'
               kubernetesCluster: 'holcim-aks'
               namespace: 'offin'
-              manifests: '$(Build.SourcesDirectory)/namespace.yaml'
+              manifests: '$(Build.SourcesDirectory)/ns.yaml'
 
           # DEPLOY APPLICATION
           - task: KubernetesManifest@1

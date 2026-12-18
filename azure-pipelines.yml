@@ -1,31 +1,94 @@
 
-
 trigger:
-- main
+  - main
 
 pool:
   name: rayudu-pool
 
 variables:
-  dockerRegisteryServiceConnection: '7f098dce-9375-4917-8d25-78e24addf187'
   repository: 'rayudu-im'
-  containerRegistery: 'offinregistry.azurecr.io'
+  containerRegistry: 'offinregistry.azurecr.io'
   dockerfilePath: '$(Build.SourcesDirectory)/Dockerfile'
-  buildcontext : '$(Build.Sourcesdirectory)'
-  tag : '$(Build.BuildId)'
+  buildContext: '$(Build.SourcesDirectory)'
+  tag: '$(Build.BuildId)'
 
 stages:
-  - stage:
-    displayName: dockerbuild
-    jobs:
-      - job: dockerbuildjob
-        displayName: this is dockerbuild and push job
-        steps:
-            - task: Docker@2
-              inputs:
-                containerRegistry: 'rayudu-svc'
-                repository: '$(repository)'
-                command: 'buildAndPush'
-                Dockerfile: '$(dockerfilepath)'
-                buildContext: '$(buildcontext)'
-                tags: '$(tag)'
+
+# ==============================
+# STAGE 1: DOCKER BUILD AND PUSH
+# ==============================
+- stage: buildstage
+  displayName: Docker Build and Push
+
+  jobs:
+  - job: dockerbuildjob
+    displayName: Build and Push Docker Image
+
+    steps:
+    - task: Docker@2
+      displayName: Build and Push Docker Image
+      inputs:
+        containerRegistry: 'rayudu-svc'
+        repository: '$(repository)'
+        command: 'buildAndPush'
+        Dockerfile: '$(dockerfilePath)'
+        buildContext: '$(buildContext)'
+        tags: |
+          $(tag)
+
+# ==============================
+# STAGE 2: AKS DEPLOYMENT
+# ==============================
+- stage: deploymentstage
+  displayName: AKS Deployment Stage
+  dependsOn: buildstage
+  condition: succeeded()
+
+  jobs:
+  - deployment: deploymentjob
+    displayName: Deploy Application to AKS
+
+    environment: anand-environment
+
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+
+          # INSTALL HELM
+          - task: HelmInstaller@1
+            displayName: Install Helm
+            inputs:
+              helmVersionToInstall: '3.16.4'
+
+          # INSTALL KUBECTL
+          - task: KubectlInstaller@0
+            displayName: Install kubectl
+            inputs:
+              kubectlVersion: 'latest'
+
+          # CREATE NAMESPACE
+          - task: KubernetesManifest@1
+            displayName: Create Kubernetes Namespace
+            inputs:
+              action: 'deploy'
+              connectionType: 'azureResourceManager'
+              azureSubscriptionConnection: 'Azure subscription 1(0b005ebc-8569-4c12-9d17-4774bb6f7012)'
+              azureResourceGroup: 'OFFLINE-RGP'
+              kubernetesCluster: 'holcim-aks'
+              namespace: 'offin'
+              manifests: '$(Build.SourcesDirectory)/namespace.yaml'
+
+          # DEPLOY APPLICATION
+          - task: KubernetesManifest@1
+            displayName: Deploy Application to AKS
+            inputs:
+              action: 'deploy'
+              connectionType: 'azureResourceManager'
+              azureSubscriptionConnection: 'Azure subscription 1(0b005ebc-8569-4c12-9d17-4774bb6f7012)'
+              azureResourceGroup: 'OFFLINE-RGP'
+              kubernetesCluster: 'holcim-aks'
+              namespace: 'offin'
+              manifests: '$(Build.SourcesDirectory)/deploy.yaml'
+              containers: |
+                offinregistry.azurecr.io/rayudu-im:$(tag)
